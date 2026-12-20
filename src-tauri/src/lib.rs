@@ -250,8 +250,10 @@ impl<R: tauri::Runtime> PolkitAgent<R> {
         if let Some(window) = self.app_handle.get_webview_window("main") {
             let _ = window.hide();
         }
-        // Escondida: se programa matar su proceso para liberar la RAM mientras no
-        // se use (vasak-desktop#307). La próxima apertura la repone recargando.
+        // Escondida: acá se programaría matar su proceso para liberar la RAM
+        // (vasak-desktop#307), pero la optimización está apagada en Wayland
+        // ([`commands::surface_lifecycle::TERMINATE_WHILE_HIDDEN`]): hoy es no-op y
+        // la ventana queda residente.
         commands::surface_lifecycle::arm_after_hide(&self.app_handle);
     }
 
@@ -541,9 +543,11 @@ pub fn run() {
             });
 
             // La ventana nace escondida y una sesión real puede no pedir nunca ni
-            // un permiso ni un desbloqueo: se programa matar su proceso para no
-            // cargar ~240 MB toda la sesión sin usarlos. La primera apertura lo
-            // repone recargando (vasak-desktop#307).
+            // un permiso ni un desbloqueo: acá se programaría matar su proceso para
+            // no cargar ~240 MB toda la sesión (vasak-desktop#307). La optimización
+            // está apagada en Wayland
+            // ([`commands::surface_lifecycle::TERMINATE_WHILE_HIDDEN`]): hoy es
+            // no-op y la ventana queda residente, así siempre dibuja.
             commands::surface_lifecycle::arm_after_hide(app.handle());
 
             Ok(())

@@ -315,8 +315,10 @@ impl DesbloqueoDeDispositivos {
         if let Some(ventana) = self.app.get_webview_window("main") {
             let _ = ventana.hide();
         }
-        // Escondida: se programa matar su proceso para liberar la RAM mientras no
-        // se use (vasak-desktop#307). La próxima apertura la repone recargando.
+        // Escondida: acá se programaría matar su proceso para liberar la RAM
+        // (vasak-desktop#307), pero la optimización está apagada en Wayland
+        // ([`surface_lifecycle::TERMINATE_WHILE_HIDDEN`]): hoy es no-op y la ventana
+        // queda residente.
         crate::commands::surface_lifecycle::arm_after_hide(&self.app);
     }
 }

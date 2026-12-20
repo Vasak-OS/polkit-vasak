@@ -4865,7 +4865,7 @@ dependencies = [
 
 [[package]]
 name = "vasak-polkit-agent"
-version = "0.8.12"
+version = "0.8.13"
 dependencies = [
  "gtk",
  "libc",
