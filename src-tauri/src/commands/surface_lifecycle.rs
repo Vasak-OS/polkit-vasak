@@ -1,11 +1,19 @@
 //! Matar el `WebKitWebProcess` de la ventana del diálogo cuando está escondida,
 //! para liberar su RAM (~240 MB), y reponerlo recargando al volver a mostrarla.
 //!
-//! La ventana `main` es única y residente: se construye escondida al arrancar y
-//! sólo se muestra durante un pedido de polkit o de desbloqueo. Entre pedidos
-//! —casi toda la sesión— su proceso de WebKit seguía vivo sin hacer nada. Acá se
-//! programa matarlo tras una gracia escondida; al mostrarla de nuevo se recarga
-//! la página y WebKit vuelve a levantar el proceso.
+//! **Hoy está desactivado** ([`TERMINATE_WHILE_HIDDEN`]): en Wayland, respawnear
+//! el proceso tras matarlo deja la superficie **en blanco** —la ventana no vuelve
+//! a dibujar—, con lo que el diálogo de polkit no aparece y Configuración queda
+//! trabada esperando la autenticación. La ventana queda residente hasta resolver
+//! el respawn de la superficie en Wayland; vasak-desktop#307 sigue abierto por los
+//! ~240 MB que, por ahora, no se liberan. La maquinaria queda entera para
+//! reactivarla prendiendo el interruptor una vez arreglado el respawn.
+//!
+//! Con la optimización activa: la ventana `main` es única y residente: se
+//! construye escondida al arrancar y sólo se muestra durante un pedido de polkit o
+//! de desbloqueo. Entre pedidos —casi toda la sesión— su proceso de WebKit seguía
+//! vivo sin hacer nada. Se programa matarlo tras una gracia escondida; al mostrarla
+//! de nuevo se recarga la página y WebKit vuelve a levantar el proceso.
 //!
 //! **No** se destruye la ventana: destruir un webview deja colgado su proceso
 //! bajo wry/GTK. `terminate_web_process()` lo baja de verdad sin tocar la ventana.
@@ -32,6 +40,15 @@ use tauri::{AppHandle, Manager};
 /// ventana no se usa casi nunca, así que se libera a los pocos segundos de cada
 /// cierre y del arranque.
 const GRACE: Duration = Duration::from_secs(5);
+
+/// Interruptor de la optimización de matar el proceso escondido. **Apagado**: en
+/// Wayland, respawnear el `WebKitWebProcess` tras matarlo deja la superficie en
+/// blanco y el diálogo no dibuja (Configuración queda trabada esperando la
+/// autenticación). Apagado, [`arm_after_hide`] no programa nada: el proceso nunca
+/// se mata, `TERMINATED` no se activa y mostrar nunca necesita recargar, así la
+/// ventana siempre dibuja. Prenderlo recupera la optimización —a resolver antes el
+/// respawn de la superficie en Wayland (vasak-desktop#307)—.
+const TERMINATE_WHILE_HIDDEN: bool = false;
 
 /// Si el proceso se mató y, por eso, hay que recargar antes de mostrar.
 static TERMINATED: AtomicBool = AtomicBool::new(false);
@@ -90,6 +107,12 @@ pub fn reload_needed(terminated: bool) -> bool {
 /// Genérica en el runtime —como el agente— para que las pruebas usen el de
 /// mentira de Tauri; en producción siempre es Wry.
 pub fn arm_after_hide<R: tauri::Runtime>(app: &AppHandle<R>) {
+    // Optimización apagada ([`TERMINATE_WHILE_HIDDEN`]): no se programa matar nada,
+    // así la ventana queda residente y siempre dibuja. Ni siquiera se avanza la
+    // generación: para quien llama, esconder ya no arma ninguna muerte.
+    if !TERMINATE_WHILE_HIDDEN {
+        return;
+    }
     let generation = GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -240,5 +263,32 @@ mod tests {
         })
         .unwrap();
         assert_eq!(json["wrongPassphrase"], false);
+    }
+
+    // Con la optimización apagada, esconder la ventana no debe programar ninguna
+    // muerte del proceso. Programarla avanza `GEN`: si avanza, hay una tarea
+    // dormida que, pasada la gracia, mataría el `WebKitWebProcess` y dejaría la
+    // superficie en blanco en Wayland. Toma la guarda que serializa las pruebas
+    // que tocan estos estáticos (`cancel`/`prepare_show` también mueven `GEN`).
+    #[test]
+    fn esconder_la_ventana_no_programa_matar_el_proceso_con_la_optimizacion_apagada() {
+        let _vistas = lock_views_for_tests();
+        assert!(
+            !TERMINATE_WHILE_HIDDEN,
+            "esta prueba describe la optimización apagada"
+        );
+        let app = tauri::test::mock_app();
+        TERMINATED.store(false, Ordering::SeqCst);
+        let antes = GEN.load(Ordering::SeqCst);
+
+        arm_after_hide(app.handle());
+
+        assert_eq!(
+            GEN.load(Ordering::SeqCst),
+            antes,
+            "esconder no debe avanzar la generación: no hay muerte que programar"
+        );
+        assert!(!TERMINATED.load(Ordering::SeqCst));
+        assert!(!reload_needed(TERMINATED.load(Ordering::SeqCst)));
     }
 }

@@ -125,9 +125,18 @@ function applyRequest(payload: UnlockRequest) {
 	unlockAsking.value = true;
 
 	if (payload.wrongPassphrase) {
+		// Reintento del mismo disco: se conserva lo que la persona eligió para
+		// ESTA operación, «recordar» incluido (la frase se limpió arriba).
 		error.value = t('unlock.wrongPassphrase');
 		shake();
 	} else {
+		// Operación distinta (otro disco, o el primer pedido de este): se arranca
+		// con «recordar» en falso, para no guardar la frase de un disco bajo otro.
+		// Antes lo reseteaba, de rebote, matar el proceso de WebKit al esconder; con
+		// esa optimización apagada (`surface_lifecycle::TERMINATE_WHILE_HIDDEN`) el
+		// componente sigue montado toda la sesión y la elección se colaría al disco
+		// siguiente.
+		remember.value = false;
 		error.value = '';
 	}
 

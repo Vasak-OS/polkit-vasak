@@ -137,6 +137,13 @@ onMounted(async () => {
 		if (event.payload.cookie !== cookie.value) return;
 		if (event.payload.success) {
 			polkitAsking.value = false;
+			// Soltar la contraseña en claro del estado del componente. Antes la
+			// liberaba, de rebote, matar el proceso de WebKit al esconder; con esa
+			// optimización apagada (`surface_lifecycle::TERMINATE_WHILE_HIDDEN`) el
+			// componente sigue montado toda la sesión, así que hay que limpiarla acá,
+			// como ya se hace al reintentar, cancelar y agotar intentos. (No garantiza
+			// borrar el heap de JS; sí suelta la referencia viva.)
+			password.value = '';
 		} else if (event.payload.retry) {
 			// Contraseña equivocada pero quedan intentos: se queda abierto, muestra
 			// el error y vuelve a enfocar para probar de nuevo.

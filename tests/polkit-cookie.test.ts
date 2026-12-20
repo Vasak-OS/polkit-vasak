@@ -132,3 +132,38 @@ describe('polkit: un envío que el backend rechaza', () => {
 		expect(view.text()).not.toContain('No hay un pedido pendiente');
 	});
 });
+
+describe('polkit: la contraseña no sobrevive al diálogo', () => {
+	// El componente queda montado toda la sesión (la ventana es residente), así que
+	// la contraseña en claro no se puede dejar viva en su estado tras un éxito.
+	// Con el diálogo cerrado el campo no está en el DOM: se lo vuelve a mostrar sin
+	// pasar por un pedido nuevo (que también limpia) y se mira qué conserva.
+	async function reopenWithoutNewRequest(view: VueWrapper) {
+		polkitAsking.value = true;
+		await view.vm.$nextTick();
+		await view.vm.$nextTick();
+	}
+
+	test('un resultado exitoso de la cookie a la vista suelta la contraseña escrita', async () => {
+		const view = await askFor('c1');
+		await typePassword(view, 'secreta');
+
+		await emit('polkit-result', { success: true, cookie: 'c1', message: '' });
+		await view.vm.$nextTick();
+		expect(polkitAsking.value).toBe(false);
+
+		await reopenWithoutNewRequest(view);
+		expect(passwordField().value).toBe('');
+	});
+
+	test('un resultado exitoso de otra cookie no toca la contraseña escrita', async () => {
+		const view = await askFor('c1');
+		await typePassword(view, 'secreta');
+
+		await emit('polkit-result', { success: true, cookie: 'otra', message: '' });
+		await view.vm.$nextTick();
+
+		expect(polkitAsking.value).toBe(true);
+		expect(passwordField().value).toBe('secreta');
+	});
+});
